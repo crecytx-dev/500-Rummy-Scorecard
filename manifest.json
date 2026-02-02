@@ -1,5 +1,5 @@
 {
-  "name": "My 500 Rummy Scorecard",
+  "name": "500 Rummy Scorecard",
   "short_name": "500 Rummy Scorecard",
   "start_url": "index.html",
   "scope": "./",
@@ -19,3 +19,4 @@
     }
   ]
 }
+
