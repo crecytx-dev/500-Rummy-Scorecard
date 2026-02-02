@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js');
+}
+</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>8-Player 500 Rummy Scorecard</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        :root {
+            --rummy-blue: #0000FF;
+            --highlight-blue: #add8e6;
+            --tab-inactive: #e0e0e0;
+            --winner-green: #2ecc71;
+            --disabled-gray: #cccccc;
+            --error-red: #e74c3c;
+            --edit-orange: #f39c12;
+            --main-font: 'Verdana', sans-serif;
+        }
+
+        body {
+            font-family: var(--main-font);
+            background-color: #f0f0f0;
+            margin: 0;
+            padding: 5px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: var(--rummy-blue);
+        }
+
+        .leaderboard {
+            width: 100%;
+            max-width: 400px;
+            background: white;
+            border-radius: 8px;
+            padding: 4px;
+            margin-bottom: 6px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 3px;
+            font-size: 0.9em; /* Increased font size */
+            text-align: center;
+        }
+
+        .lb-item { padding: 4px; border-radius: 4px; border: 1px solid #eee; min-height: 30px; }
+        .lb-high { background: var(--highlight-blue); font-weight: bold; }
+        .lb-win { background: var(--winner-green); color: white; font-weight: bold; }
+
+        .tabs {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 3px;
+            width: 100%;
+            max-width: 320px;
+            margin-bottom: 6px;
+        }
+
+        .tab-btn {
+            font-family: var(--main-font);
+            padding: 8px 2px;
+            border: 1px solid var(--rummy-blue);
+            background: var(--tab-inactive);
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 1em; /* Increased font size */
+            border-radius: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .tab-btn.active { background: var(--rummy-blue); color: white; }
+        .tab-pending { border: 2px dashed var(--error-red) !important; }
+
+        .score-card {
+            background: white;
+            padding: 10px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            width: 100%;
+            max-width: 400px;
+            box-sizing: border-box;
+        }
+
+        label { 
+            display: block; 
+            font-size: 0.7em; 
+            font-weight: bold; 
+            margin-bottom: 1px;
+            letter-spacing: -0.02em;
+        }
+
+        input {
+            font-family: var(--main-font);
+            border: 1.5px solid var(--rummy-blue);
+            border-radius: 5px;
+            padding: 3px;
+            text-align: center;
+            box-sizing: border-box;
+            font-size: 16px;
+            outline: none;
+            appearance: none;
+        }
+
+        input:disabled {
+            border-color: var(--disabled-gray);
+            background-color: #f9f9f9;
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        .score-in { 
+            width: 46px; 
+            font-weight: bold; 
+        }
+        
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        input:focus:not(:disabled) { background-color: var(--highlight-blue); }
+
+        .main-layout { display: flex; gap: 6px; }
+        
+        .grid { 
+            display: grid; 
+            grid-template-columns: repeat(4, 1fr); 
+            gap: 4px; 
+            flex: 3; 
+            align-items: end;
+        }
+
+        .grid > div {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .history {
+            flex: 1.1;
+            border-left: 1.5px solid var(--rummy-blue);
+            padding-left: 6px;
+            max-height: 220px;
+            overflow-y: auto;
+            font-size: 0.75em;
+        }
+
+        .round-item { 
+            display: flex; 
+            justify-content: space-between; 
+            padding: 4px 2px; 
+            border-bottom: 1px solid #ddd; 
+            cursor: pointer;
+        }
+        .round-item:hover { background: #f9f9f9; }
+        .round-editing { background: var(--highlight-blue) !important; border-left: 3px solid var(--edit-orange); }
+
+        .footer {
+            margin-top: 6px;
+            padding-top: 6px;
+            border-top: 2px solid var(--rummy-blue);
+            text-align: center;
+        }
+
+        .btn-row { display: flex; gap: 5px; }
+
+        #btn-end {
+            font-family: var(--main-font);
+            flex: 2;
+            background: var(--rummy-blue);
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 12px;
+            font-weight: bold;
+            font-size: 0.9em;
+            cursor: pointer;
+        }
+        
+        #btn-end.editing { background: var(--edit-orange); }
+
+        #btn-cancel {
+            font-family: var(--main-font);
+            flex: 1;
+            background: #999;
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            display: none;
+            font-size: 0.8em;
+        }
+
+        #btn-end:disabled { background: var(--disabled-gray); cursor: not-allowed; }
+
+        #round-sum { width: 65px; font-weight: bold; }
+
+        .clear-btn { 
+            font-family: var(--main-font); 
+            background: none; 
+            border: none; 
+            color: #999; 
+            font-size: 9px; 
+            cursor: pointer; 
+            text-decoration: underline; 
+            margin-top: 15px; 
+        }
+        
+        #game-msg {
+            color: red;
+            font-size: 0.7em;
+            font-weight: bold;
+            margin-bottom: 8px;
+            display: block;
+            text-align: center;
+            min-height: 1.2em;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="leaderboard" id="leaderboard"></div>
+    <div class="tabs" id="player-tabs"></div>
+
+    <div class="score-card">
+        <span id="game-msg">Set names for P1-P8 above...</span>
+        
+        <div class="main-layout">
+            <div class="grid" id="input-grid"></div>
+            <div class="history" id="round-history"></div>
+        </div>
+
+        <div class="footer">
+            <div style="margin-bottom:8px;">
+                <label>ROUND TOTAL</label>
+                <input type="text" id="round-sum" readonly value="0">
+            </div>
+            <div class="btn-row">
+                <button id="btn-cancel" onclick="exitEdit()">CANCEL</button>
+                <button id="btn-end">END ROUND</button>
+            </div>
+        </div>
+    </div>
+
+    <button class="clear-btn" onclick="clearData()">Clear All Game Data</button>
+
+<script>
+    const cardData = [
+        { id: 'al', name: 'Ace Low', m: 1 }, { id: 'c2', name: 'Two', m: 2 }, { id: 'c3', name: 'Three', m: 3 },
+        { id: 'c4', name: 'Four', m: 4 }, { id: 'c5', name: 'Five', m: 5 }, { id: 'c6', name: 'Six', m: 6 },
+        { id: 'c7', name: 'Seven', m: 7 }, { id: 'c8', name: 'Eight', m: 8 }, { id: 'c9', name: 'Nine', m: 9 },
+        { id: 'c10', name: 'Ten/Face', m: 10 }, { id: 'ah', name: 'Ace High', m: 15 },
+        { id: 'hp', name: 'Hand Pts', m: -1 }
+    ];
+
+    let players = JSON.parse(localStorage.getItem('rummyDataV9')) || Array.from({length: 8}, (_, i) => ({
+        id: i + 1, name: "", total: 0, rounds: []
+    }));
+
+    let currentRoundEntries = {}; 
+    let activeID = 1;
+    let editingRoundIdx = null;
+
+    const gridDiv = document.getElementById('input-grid');
+    cardData.forEach(c => {
+        const div = document.createElement('div');
+        div.innerHTML = `<label>${c.name}</label><input type="tel" class="score-in" id="in-${c.id}" data-mult="${c.m}" data-id="${c.id}">`;
+        gridDiv.appendChild(div);
+    });
+
+    const inputs = document.querySelectorAll('.score-in');
+    const endBtn = document.getElementById('btn-end');
+    const cancelBtn = document.getElementById('btn-cancel');
+    const msg = document.getElementById('game-msg');
+
+    // ARROW AND ENTER NAVIGATION LOGIC
+    document.addEventListener('keydown', (e) => {
+        if (!e.target.classList.contains('score-in')) return;
+        
+        const currentId = e.target.id;
+        const allInputs = Array.from(document.querySelectorAll('.score-in:not(:disabled)'));
+        const currentIndex = allInputs.indexOf(e.target);
+        const cols = 4;
+
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            const next = allInputs[currentIndex + 1];
+            if (next) next.focus();
+        } else if (e.key === 'ArrowRight') {
+            const next = allInputs[currentIndex + 1];
+            if (next) next.focus();
+        } else if (e.key === 'ArrowLeft') {
+            const prev = allInputs[currentIndex - 1];
+            if (prev) prev.focus();
+        } else if (e.key === 'ArrowDown') {
+            const target = allInputs[currentIndex + cols];
+            if (target) target.focus();
+        } else if (e.key === 'ArrowUp') {
+            const target = allInputs[currentIndex - cols];
+            if (target) target.focus();
+        }
+    });
+
+    function renderTabs() {
+        const tabsDiv = document.getElementById('player-tabs');
+        tabsDiv.innerHTML = '';
+        players.forEach(p => {
+            const b = document.createElement('button');
+            const hasEntry = currentRoundEntries[p.id] !== undefined;
+            const isNamed = p.name.trim() !== "";
+            b.className = `tab-btn ${p.id === activeID ? 'active' : ''}`;
+            if (isNamed && !hasEntry && editingRoundIdx === null) b.classList.add('tab-pending');
+            b.textContent = p.name || `P${p.id}`;
+            b.onclick = () => { if (p.name === "") promptName(p.id); else switchPlayer(p.id); };
+            b.ondblclick = () => promptName(p.id);
+            tabsDiv.appendChild(b);
+        });
+    }
+
+    function promptName(id) {
+        const p = players.find(player => player.id === id);
+        const newName = prompt(`Enter name for Player ${id}:`, p.name);
+        if (newName !== null) {
+            p.name = newName.trim();
+            saveData();
+            switchPlayer(id);
+        }
+    }
+
+    function saveData() { localStorage.setItem('rummyDataV9', JSON.stringify(players)); }
+
+    function checkLockState() {
+        const namedPlayers = players.filter(p => p.name.trim() !== "");
+        const activeP = players.find(p => p.id === activeID);
+        const allNamedHaveEntry = namedPlayers.every(p => currentRoundEntries[p.id] !== undefined);
+        
+        inputs.forEach(i => i.disabled = (namedPlayers.length < 2 || activeP.name.trim() === ""));
+        
+        if (editingRoundIdx !== null) {
+            msg.textContent = `EDITING ROUND ${editingRoundIdx + 1}`;
+            msg.style.color = "var(--edit-orange)";
+            endBtn.textContent = `UPDATE R${editingRoundIdx + 1}`;
+            endBtn.classList.add('editing');
+            endBtn.disabled = false;
+            cancelBtn.style.display = 'block';
+        } else {
+            endBtn.textContent = "END ROUND";
+            endBtn.classList.remove('editing');
+            cancelBtn.style.display = 'none';
+            if (namedPlayers.length < 2) { msg.textContent = "TAP TABS TO SET 2+ NAMES"; msg.style.color = "red"; endBtn.disabled = true; }
+            else if (activeP.name.trim() === "") { msg.textContent = "TAP THIS TAB TO SET NAME"; msg.style.color = "orange"; endBtn.disabled = true; }
+            else if (!allNamedHaveEntry) {
+                const pending = namedPlayers.find(p => currentRoundEntries[p.id] === undefined);
+                msg.textContent = `WAITING FOR: ${pending.name.toUpperCase()}`;
+                msg.style.color = "blue";
+                endBtn.disabled = true;
+            } else { msg.textContent = "ALL SCORES READY!"; msg.style.color = "green"; endBtn.disabled = false; }
+        }
+    }
+
+    function updateLeaderboard() {
+        const lb = document.getElementById('leaderboard');
+        const highscore = Math.max(...players.map(p => p.total));
+        lb.innerHTML = players.map(p => {
+            let cls = 'lb-item';
+            if (p.total >= 500) cls += ' lb-win';
+            else if (p.total === highscore && highscore > 0) cls += ' lb-high';
+            return `<div class="${cls}">${(p.name || `P${p.id}`).substring(0,8)}<br>${p.total}</div>`;
+        }).join('');
+    }
+
+    function switchPlayer(id) {
+        if (editingRoundIdx === null) {
+            const entry = captureInputs();
+            if (entry.hasValue) currentRoundEntries[activeID] = entry;
+        }
+
+        activeID = id;
+        const p = players.find(p => p.id === id);
+        
+        clearInputs();
+        let targetData = (editingRoundIdx !== null) ? p.rounds[editingRoundIdx] : currentRoundEntries[id];
+        
+        if (targetData && targetData.inputs) {
+            Object.keys(targetData.inputs).forEach(key => {
+                const input = document.getElementById(`in-${key}`);
+                if (input) input.value = targetData.inputs[key];
+            });
+            document.getElementById('round-sum').value = targetData.sum;
+        } else {
+            document.getElementById('round-sum').value = 0;
+        }
+
+        renderTabs();
+        checkLockState();
+        renderHistory();
+        updateLeaderboard();
+    }
+
+    function captureInputs() {
+        let sum = 0, hasValue = false, inputObj = {};
+        inputs.forEach(i => {
+            if (i.value !== "") {
+                hasValue = true;
+                inputObj[i.dataset.id] = i.value;
+                sum += (parseInt(i.value) || 0) * parseInt(i.dataset.mult);
+            }
+        });
+        return { sum, inputs: inputObj, hasValue };
+    }
+
+    function clearInputs() { 
+        inputs.forEach(i => i.value = ''); 
+        document.getElementById('round-sum').value = 0;
+    }
+
+    function editRound(idx) { editingRoundIdx = idx; switchPlayer(activeID); }
+    function exitEdit() { editingRoundIdx = null; switchPlayer(activeID); }
+
+    function renderHistory() {
+        const p = players.find(p => p.id === activeID);
+        document.getElementById('round-history').innerHTML = '<b>ROUNDS</b><br>' + p.rounds.map((r, i) => 
+            `<div class="round-item ${editingRoundIdx === i ? 'round-editing' : ''}" onclick="editRound(${i})">
+                <span>R${i+1}:</span> <b>${r.sum}</b>
+            </div>`).join('');
+    }
+
+    document.addEventListener('input', (e) => {
+        if (e.target.classList.contains('score-in')) {
+            const entry = captureInputs();
+            document.getElementById('round-sum').value = entry.sum;
+            if (editingRoundIdx === null) {
+                if (entry.hasValue) currentRoundEntries[activeID] = entry;
+                else delete currentRoundEntries[activeID];
+                renderTabs();
+            }
+            checkLockState();
+        }
+    });
+
+    endBtn.onclick = () => {
+        const entry = captureInputs();
+        if (editingRoundIdx !== null) {
+            players.find(p => p.id === activeID).rounds[editingRoundIdx] = entry;
+            editingRoundIdx = null; 
+            clearInputs();
+        } else {
+            players.forEach(p => {
+                if (p.name.trim() !== "") {
+                    p.rounds.push(currentRoundEntries[p.id] || { sum: 0, inputs: {} });
+                }
+            });
+            currentRoundEntries = {};
+            clearInputs();
+        }
+        players.forEach(p => p.total = p.rounds.reduce((a, b) => a + b.sum, 0));
+        saveData();
+        switchPlayer(activeID);
+    };
+
+    function clearData() { if(confirm("Start fresh game?")) { localStorage.clear(); location.reload(); } }
+
+    switchPlayer(activeID);
+</script>
+</body>
+</html>
